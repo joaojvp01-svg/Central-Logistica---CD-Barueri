@@ -9,7 +9,7 @@
 
 const URL_REDIS = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const NAMESPACES = ["pe_vet", "pe_vd", "man_vet", "man_vd", "esp", "canhoto", "obs_vd"];   // obs_vd = Observações (VD) por endereço, compartilhadas   // esp = Entregas Especiais · canhoto = imagem do canhoto (por id da entrega)
+const NAMESPACES = ["pe_vet", "pe_vd", "man_vet", "man_vd", "esp", "canhoto", "obs_vd", "dup", "sig_vet"];   // dup = possíveis duplicidades (decisões) · sig_vet = assinaturas de itens VET por dia   // obs_vd = Observações (VD) por endereço, compartilhadas   // esp = Entregas Especiais · canhoto = imagem do canhoto (por id da entrega)
 
 async function redis(cmd) {
   const r = await fetch(URL_REDIS, {
