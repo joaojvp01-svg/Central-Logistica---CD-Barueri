@@ -15,6 +15,7 @@
 //   portal:mot:<tid>         hash  id do motorista -> cadastro
 //   portal:esc:<tid>         hash  AAAA-MM-DD -> escala { status, itens: { idMot: { disp, rota, obs } }, ... }
 //   portal:dia:<tid>         hash  AAAA-MM-DD|VET / |VD -> rotas vinculadas pelo espelho
+//   portal:cli:<tid>         hash  E:<endereço>|<cidade>  e  N:<nome> -> observação da transportadora sobre o cliente
 //
 // Transportadora (link secreto):  ?t=<token>&acao=...
 // Logística (Central):            ?adm=1&acao=a_...   (+ cabeçalho x-portal-adm se PORTAL_ADMIN_KEY existir na Vercel)
@@ -57,6 +58,9 @@ const agora = () => new Date().toISOString();
 const up = v => String(v ?? "").trim().toUpperCase();
 const norm = v => up(v).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");
 const placaN = v => up(v).replace(/[^A-Z0-9]/g, "");
+// chaves do cliente: pelo endereço (rua + cidade) e pelo nome — a NF não se repete, o cliente sim
+const chaveTxt = v => norm(v).replace(/[^A-Z0-9 ]/g, " ").replace(/\b(RUA|R|AVENIDA|AV|ESTRADA|ESTR|ROD|RODOVIA|AL|ALAMEDA|TRAVESSA|TV|PRACA|N|NO|NR)\b/g, " ").replace(/\s+/g, " ").trim();
+const chavesCliente = e => [e.endereco ? `E:${chaveTxt(e.endereco)}|${chaveTxt(e.cidade)}` : "", e.cliente ? `N:${chaveTxt(e.cliente)}` : ""].filter(k => k.length > 3);
 const rotasDe = v => String(v ?? "").toUpperCase().split(/[^0-9A-Z]+/).map(x => x.replace(/^0+(?=\d)/, "")).filter(Boolean);
 
 const LIMITE_FIORINO = 600;
@@ -144,7 +148,7 @@ module.exports = async (req, res) => {
       transp = tid ? await hget("portal:transp", tid) : null;
       if (!transp || transp.token !== t || transp.ativo === false) throw erro(401, "link inválido ou desativado");
     }
-    const kMot = `portal:mot:${tid}`, kEsc = `portal:esc:${tid}`, kDia = `portal:dia:${tid}`;
+    const kMot = `portal:mot:${tid}`, kEsc = `portal:esc:${tid}`, kDia = `portal:dia:${tid}`, kCli = `portal:cli:${tid}`;
     const precisaTransp = () => { if (!transp) throw erro(400, "informe a transportadora"); };
     const data = String(q.data || b.data || ""), canal = String(q.canal || b.canal || "");
     const precisaData = () => { if (!okData(data)) throw erro(400, "data inválida"); };
@@ -254,7 +258,17 @@ module.exports = async (req, res) => {
     // ------------------------------------------------ rotas vinculadas (geradas pelo espelho)
     if (acao === "dia" && req.method === "GET") {
       precisaTransp(); precisaData(); if (!okCanal(canal)) throw erro(400, "canal inválido");
-      return res.json(await hget(kDia, `${data}|${canal}`));
+      const d = await hget(kDia, `${data}|${canal}`);
+      if (d) {
+        // junta a observação da transportadora de cada cliente (pelo endereço; se não houver, pelo nome)
+        const obs = await hgetall(kCli);
+        for (const r of d.rotas || []) for (const e of r.entregas || []) {
+          const ks = chavesCliente(e);
+          const o = ks.map(k => obs[k]).find(x => x && x.obs);
+          e.obs_transp = o ? o.obs : ""; e.obs_transp_info = o ? `${o.quem || ""} · ${String(o.em || "").slice(0, 10).split("-").reverse().join("/")}` : "";
+        }
+      }
+      return res.json(d);
     }
     if (adm && acao === "vincular") {
       precisaTransp(); precisaData(); if (!okCanal(canal)) throw erro(400, "canal inválido");
@@ -276,6 +290,17 @@ module.exports = async (req, res) => {
       d.atualizado_em = agora();
       await hset(kDia, `${data}|${canal}`, d);
       return res.json({ ok: true, escala_status: escala ? escala.status : "sem escala", resultado });
+    }
+    if (acao === "cli_obs") {
+      precisaTransp();
+      const ks = chavesCliente(b);
+      if (!ks.length) throw erro(400, "cliente sem nome/endereço");
+      const obs = String(b.obs || "").trim().slice(0, 1000);
+      for (const k of ks) {
+        if (obs) await hset(kCli, k, { obs, quem, em: agora(), cliente: up(b.cliente), endereco: up(b.endereco), cidade: up(b.cidade) });
+        else await hdel(kCli, k);
+      }
+      return res.json({ ok: true, obs, info: obs ? `${quem} · ${agora().slice(0, 10).split("-").reverse().join("/")}` : "" });
     }
     if (adm && acao === "excluir_dia") { precisaTransp(); precisaData(); await hdel(kDia, `${data}|${canal}`); return res.json({ ok: true }); }
 

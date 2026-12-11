@@ -57,7 +57,7 @@ input[type=date],input[type=text],input[type=number],select.f,textarea{border:1p
 .kpi .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .kpi .v{font-size:19px;font-weight:700}
 table.t{width:100%;border-collapse:collapse;font-size:13px}
-table.t th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;padding:7px 8px;border-bottom:2px solid var(--line);white-space:nowrap;background:#FCFAF8;position:sticky;top:0}
+table.t th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;padding:7px 8px;border-bottom:2px solid var(--line);white-space:nowrap;background:#FCFAF8;position:sticky;top:0;z-index:2}
 table.t td{padding:7px 8px;border-bottom:1px solid #EFE9E3;vertical-align:top}
 table.t tr:hover td{background:#FFFBF7}
 table.t td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -76,6 +76,22 @@ table.t td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-
 .clientes table{width:100%;border-collapse:collapse;font-size:12px}
 .clientes th{font-size:10.5px;color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
 .clientes td{padding:4px 6px;border-bottom:1px solid #F0EAE4}
+.cli-lista{background:#fff;border:1px solid var(--line);border-radius:10px;margin:4px 0 8px;overflow:hidden}
+.cli-cab,.cli-item{display:grid;grid-template-columns:120px minmax(260px,1.6fr) minmax(170px,.8fr) minmax(240px,1.1fr);gap:14px;padding:10px 14px}
+.cli-cab{background:#FCFAF8;border-bottom:1px solid var(--line);font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.cli-item{border-bottom:1px solid #EFE9E3;font-size:13px}
+.cli-item:last-child{border-bottom:none}
+.cli-item:hover{background:#FFFBF7}
+.cli-nf b{font:700 14px var(--mono)}
+.cli-seq{display:inline-block;min-width:20px;text-align:center;background:var(--blk);color:#fff;border-radius:5px;font-size:11px;font-weight:700;padding:1px 5px;margin-right:6px}
+.cli-nome{font-weight:700;text-transform:uppercase}
+.cli-end{color:#4E433B;font-size:12.5px;margin:2px 0 4px;text-transform:uppercase}
+.cli-chip{display:inline-block;background:#F1EAFB;color:#5B2E91;border-radius:6px;padding:2px 8px;font-size:12px;margin-bottom:4px}
+.cli-vend a{color:var(--ordk);font-weight:600;text-decoration:none}
+.cli-wa{display:inline-block;margin-left:4px;font-size:11px;background:#E7F6EC;color:#1E7A3E!important;border-radius:5px;padding:0 6px}
+.cli-obs textarea{width:100%;font-size:12.5px;resize:vertical;min-height:44px}
+.cli-obs-info a{color:var(--ordk);font-weight:600}
+@media(max-width:900px){.cli-cab{display:none}.cli-item{grid-template-columns:1fr}}
 .veics{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
 .veic{border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#fff}
 .veic .p{font:700 14px var(--mono)}
@@ -499,6 +515,7 @@ function renderDia(){
         <td>${al.join("")}<div><button class="btn sm" data-cli="${esc(r.num_orig)}">Clientes (${(r.entregas || []).length})</button></div></td></tr>
         <tr class="hide" id="cli-${esc(r.num_orig)}"><td colspan="8">${tabelaClientes(r)}</td></tr>`; }).join("")}</tbody>`;
   $("r-tab").querySelectorAll("[data-cli]").forEach(b => b.onclick = () => $("cli-" + b.dataset.cli).classList.toggle("hide"));
+  $("r-tab").querySelectorAll("[data-cli-obs]").forEach(t => t.onchange = () => salvarObsCliente(t));
   // veículos do dia, em ordem de rota
   const porVeic = new Map();
   rotas.forEach(r => { if(!r.motorista) return; const k = r.motorista.placa || r.mid; if(!porVeic.has(k)) porVeic.set(k, { m: r.motorista, rotas: [] }); porVeic.get(k).rotas.push(r); });
@@ -508,11 +525,38 @@ function renderDia(){
     : `<div class="empty">Nenhuma rota vinculada a motorista.</div>`;
 }
 function tabelaClientes(r){
-  return `<div class="clientes"><table><thead><tr><th>Seq.</th><th>NF</th><th>Pedido</th><th>Cliente</th><th>Endereço</th><th>Bairro</th><th>Cidade</th><th>CEP</th><th>Peso</th><th>Vol.</th><th>Telefone</th><th>Observação</th></tr></thead><tbody>${
-    (r.entregas || []).map(e => `<tr><td>${esc(e.seq)}</td><td>${esc(e.nf)}</td><td>${esc(e.pedido)}</td><td>${esc(e.cliente)}</td><td>${esc(e.endereco)}</td><td>${esc(e.bairro)}</td><td>${esc(e.cidade)}</td><td>${esc(e.cep)}</td><td>${nBR(e.peso, 1)}</td><td>${esc(e.vol)}</td><td>${esc(e.telefone)}</td><td>${esc(e.obs)}</td></tr>`).join("")
-  }</tbody></table></div>`;
+  const tel = t => { const d = String(t || "").split(/[\/;]/)[0].replace(/\D/g, ""); return d.length >= 10 ? d : ""; };
+  const ehLink = t => /^https?:\/\//i.test(String(t || "").trim());
+  return `<div class="cli-lista">
+    <div class="cli-cab"><span>NF / Pedido</span><span>Destinatário</span><span>Vendedor · telefone</span><span>Obs. da transportadora <span class="mini" style="text-transform:none;letter-spacing:0">(fica salva para as próximas entregas deste cliente)</span></span></div>
+    ${(r.entregas || []).map((e, i) => {
+      const t = tel(e.telefone);
+      return `<div class="cli-item">
+        <div class="cli-nf"><span class="cli-seq">${esc(e.seq || i + 1)}</span><b>${esc(e.nf)}</b>${e.pedido ? `<div class="mini">${esc(e.pedido)}</div>` : ""}</div>
+        <div class="cli-dest"><div class="cli-nome">${esc(e.cliente)}</div>
+          <div class="cli-end">${esc(e.endereco)}${e.bairro ? " · " + esc(e.bairro) : ""} — <b>${esc(String(e.cidade || "").toUpperCase())}</b>${e.cep && e.cep !== "-" ? ` · CEP ${esc(e.cep)}` : ""}</div>
+          ${e.obs ? `<div class="cli-chip">${esc(e.obs)}</div>` : ""}
+          <div class="mini">${nBR(e.peso, 3)} kg${e.vol ? " · " + esc(e.vol) + " vol." : ""}</div></div>
+        <div class="cli-vend">${e.vendedor ? `<div><span class="mini">Vendedor</span><br><b>${esc(e.vendedor)}</b></div>` : `<div class="mini">Vendedor não informado</div>`}
+          ${e.telefone ? `<div style="margin-top:6px"><span class="mini">Telefone do cliente</span><br>${t ? `<a href="tel:${t}">${esc(e.telefone)}</a> <a class="cli-wa" href="https://wa.me/55${t}" target="_blank" rel="noopener" title="Abrir no WhatsApp">WhatsApp</a>` : esc(e.telefone)}</div>` : `<div class="mini" style="margin-top:6px">Sem telefone</div>`}</div>
+        <div class="cli-obs"><textarea rows="2" placeholder="Ex.: link do Google Maps, portão azul, entregar pelos fundos, falar com…" data-cli-obs="${esc(r.num_orig)}|${i}">${esc(e.obs_transp || "")}</textarea>
+          <div class="mini cli-obs-info">${ehLink(e.obs_transp) ? `<a href="${esc(String(e.obs_transp).trim())}" target="_blank" rel="noopener">📍 abrir localização</a> · ` : ""}${e.obs_transp_info ? "salvo por " + esc(e.obs_transp_info) : ""}</div></div>
+      </div>`; }).join("")}
+  </div>`;
 }
 $("r-excel").onclick = () => baixarExcelRotas(S.dia);
+async function salvarObsCliente(t){
+  const [num, i] = t.dataset.cliObs.split("|");
+  const r = S.dia.rotas.find(x => x.num_orig === num); const e = r && r.entregas[+i]; if(!e) return;
+  try{
+    const j = await api("cli_obs", {}, { cliente: e.cliente, endereco: e.endereco, cidade: e.cidade, obs: t.value });
+    // vale para todas as entregas do mesmo cliente nesta tela
+    const k = x => norm(x.endereco) + "|" + norm(x.cidade);
+    S.dia.rotas.forEach(rr => (rr.entregas || []).forEach(x => { if(k(x) === k(e) || norm(x.cliente) === norm(e.cliente)){ x.obs_transp = j.obs; x.obs_transp_info = j.info; } }));
+    const info = t.parentNode.querySelector(".cli-obs-info");
+    info.innerHTML = (/^https?:\/\//i.test(j.obs) ? `<a href="${esc(j.obs)}" target="_blank" rel="noopener">📍 abrir localização</a> · ` : "") + (j.info ? "✓ salvo por " + esc(j.info) : "observação apagada");
+  }catch(err){ toast(err.message, true); }
+}
 
 // ===================================================================== EXCEL
 function estiloCab(ws, cols){
@@ -540,9 +584,9 @@ async function baixarExcelRotas(d){
     ws1.addRow([r.numero, m.nome || r.motorista_lincros || "", fmtCPF(m.cpf), m.telefone || "", m.placa || r.placa_lincros || "", m.tipo_veiculo || r.tipo_veiculo || "", Number(m.limite_peso) || null, Number(r.peso) || 0, Number(r.qtd) || 0, r.nome_rota || "", (r.cidades || []).join(", ")]); }
   ws1.getColumn(8).numFmt = "#,##0.0"; ws1.getColumn(7).numFmt = "#,##0"; bordas(ws1);
   const ws2 = wb.addWorksheet("Entregas");
-  estiloCab(ws2, [["Rota",7],["Motorista",26],["Placa",10],["Seq.",6],["NF",11],["Pedido",14],["Cliente",34],["Endereço",34],["Bairro",18],["Cidade",16],["CEP",10],["Peso (kg)",10],["Volume",8],["Telefone cliente",16],["Observação",40]]);
+  estiloCab(ws2, [["Rota",7],["Motorista",26],["Placa",10],["Seq.",6],["NF",11],["Pedido",14],["Cliente",34],["Endereço",34],["Bairro",18],["Cidade",16],["CEP",10],["Peso (kg)",10],["Volume",8],["Vendedor",22],["Telefone cliente",16],["Observação",40],["Obs. da transportadora",40]]);
   for(const r of rotas){ const m = r.motorista || {};
-    for(const e of (r.entregas || [])) ws2.addRow([r.numero, m.nome || r.motorista_lincros || "", m.placa || r.placa_lincros || "", e.seq, e.nf, e.pedido, e.cliente, e.endereco, e.bairro, e.cidade, e.cep, Number(e.peso) || 0, e.vol, e.telefone, e.obs]); }
+    for(const e of (r.entregas || [])) ws2.addRow([r.numero, m.nome || r.motorista_lincros || "", m.placa || r.placa_lincros || "", e.seq, e.nf, e.pedido, e.cliente, e.endereco, e.bairro, e.cidade, e.cep, Number(e.peso) || 0, e.vol, e.vendedor || "", e.telefone, e.obs, e.obs_transp || ""]); }
   ws2.getColumn(12).numFmt = "#,##0.0"; bordas(ws2);
   const [y, mo, dd] = d.data.split("-");
   await salvarWb(wb, `${dd}-${mo} - Rotas ${nomeCurto()} - ${d.canal}.xlsx`);
