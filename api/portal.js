@@ -13,7 +13,7 @@
 //   portal:transp            hash  id -> { id, nome, ident, token, ativo, criado }
 //   portal:tok               hash  token -> id da transportadora
 //   portal:mot:<tid>         hash  id do motorista -> cadastro
-//   portal:esc:<tid>         hash  AAAA-MM-DD -> escala { status, itens: { idMot: { disp, rota, placa_dia, obs } }, ... }
+//   portal:esc:<tid>         hash  AAAA-MM-DD -> escala { status, itens: { idMot: { disp, rota, obs } }, ... }
 //   portal:dia:<tid>         hash  AAAA-MM-DD|VET / |VD -> rotas vinculadas pelo espelho
 //
 // Transportadora (link secreto):  ?t=<token>&acao=...
@@ -59,6 +59,7 @@ const norm = v => up(v).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g,
 const placaN = v => up(v).replace(/[^A-Z0-9]/g, "");
 const rotasDe = v => String(v ?? "").toUpperCase().split(/[^0-9A-Z]+/).map(x => x.replace(/^0+(?=\d)/, "")).filter(Boolean);
 
+const LIMITE_FIORINO = 600;
 const CAMPOS_MOT = ["nome", "cpf", "telefone", "placa", "placa2", "tipo_veiculo", "limite_peso", "regiao", "rodizio",
   "operacao", "tag", "obs", "ativo", "rota_fixa"];
 function limparMotorista(m, antigo) {
@@ -67,6 +68,7 @@ function limparMotorista(m, antigo) {
   for (const k of ["nome", "placa", "placa2", "tipo_veiculo", "regiao", "rodizio", "tag", "rota_fixa"]) if (o[k] != null) o[k] = up(o[k]);
   o.cpf = String(o.cpf || "").replace(/\D/g, "");
   o.limite_peso = o.limite_peso === "" || o.limite_peso == null ? "" : Number(String(o.limite_peso).replace(",", ".")) || "";
+  if (o.limite_peso === 550) o.limite_peso = LIMITE_FIORINO;   // limite antigo da planilha (550 kg) passou a 600 kg
   if (!["VD", "VET", "AMBAS"].includes(o.operacao)) o.operacao = "AMBAS";
   o.ativo = o.ativo !== false;
   o.atualizado = agora();
@@ -96,7 +98,7 @@ function vincular(rota, mots, escala, ident) {
   const itens = (escala && escala.itens) || {};
   const pl = placaN(rota.placa_lincros);
   const ativos = Object.values(mots);
-  const porPlaca = pl ? ativos.filter(m => [m.placa, m.placa2, (itens[m.id] || {}).placa_dia].some(p => p && placaN(p) === pl)) : [];
+  const porPlaca = pl ? ativos.filter(m => [m.placa, m.placa2].some(p => p && placaN(p) === pl)) : [];
   const num = String(rota.num_orig).replace(/^0+(?=\d)/, "");
   const porRota = ativos.filter(m => (itens[m.id] || {}).disp !== "N" && rotasDe((itens[m.id] || {}).rota).includes(num));
   const nomeLinc = norm(String(rota.motorista_lincros || "").split(" - ").slice(ident && norm(rota.motorista_lincros).startsWith(norm(ident)) ? 1 : 0).join(" - "));
@@ -171,6 +173,8 @@ module.exports = async (req, res) => {
     if (acao === "sessao") {
       precisaTransp();
       const [mots, escs, dias] = await Promise.all([hgetall(kMot), hgetall(kEsc), hgetall(kDia)]);
+      // atualiza cadastros que ainda estão com o limite antigo de 550 kg
+      for (const m of Object.values(mots)) if (Number(m.limite_peso) === 550) { m.limite_peso = LIMITE_FIORINO; await hset(kMot, m.id, m); }
       return res.json({
         transp: adm ? transp : { id: transp.id, nome: transp.nome, ident: transp.ident },
         motoristas: Object.values(mots).sort((x, y) => String(x.nome).localeCompare(String(y.nome))),
@@ -220,10 +224,10 @@ module.exports = async (req, res) => {
       for (const [mid, v] of Object.entries(lote)) {
         if (!mid) continue;
         const it = { ...(e.itens[mid] || {}) };
-        for (const k of ["disp", "rota", "placa_dia", "obs"]) if (v[k] !== undefined) it[k] = k === "disp" ? (["S", "N"].includes(v[k]) ? v[k] : "") : up(v[k]).slice(0, 80);
+        for (const k of ["disp", "rota", "obs"]) if (v[k] !== undefined) it[k] = k === "disp" ? (["S", "N"].includes(v[k]) ? v[k] : "") : up(v[k]).slice(0, 80);
         if (it.disp === "N") it.rota = "";
         if (Object.values(it).some(x => x)) e.itens[mid] = it; else delete e.itens[mid];
-        if (acao === "escala_item") log(e, quem, `${(nomes[mid] || {}).nome || mid}: ${["disp", "rota", "placa_dia", "obs"].filter(k => v[k] !== undefined).map(k => `${k === "disp" ? "disponível" : k === "placa_dia" ? "placa" : k}=${it[k] || "—"}`).join(", ")}`);
+        if (acao === "escala_item") log(e, quem, `${(nomes[mid] || {}).nome || mid}: ${["disp", "rota", "obs"].filter(k => v[k] !== undefined).map(k => `${k === "disp" ? "disponível" : k}=${it[k] || "—"}`).join(", ")}`);
       }
       if (acao === "escala_lote") log(e, quem, `Atualização em lote (${Object.keys(lote).length} motoristas)`);
       e.atualizado_em = agora();
@@ -239,7 +243,7 @@ module.exports = async (req, res) => {
         e.motoristas_dia = {};
         for (const [mid, it] of Object.entries(e.itens)) if (it.disp !== "N" && mots[mid]) {
           const m = mots[mid];
-          e.motoristas_dia[mid] = { nome: m.nome, cpf: m.cpf, telefone: m.telefone, placa: it.placa_dia || m.placa, tipo_veiculo: m.tipo_veiculo, limite_peso: m.limite_peso };
+          e.motoristas_dia[mid] = { nome: m.nome, cpf: m.cpf, telefone: m.telefone, placa: m.placa, tipo_veiculo: m.tipo_veiculo, limite_peso: m.limite_peso };
         }
         e.status = "finalizado"; e.finalizado_em = agora(); e.finalizado_por = quem; log(e, quem, "Escala finalizada");
       } else { e.status = "aberto"; log(e, quem, adm ? "Escala reaberta pela logística" : "Escala reaberta"); }

@@ -67,6 +67,7 @@ table.t td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-
 .cid{color:var(--muted);font-size:12px}
 .sel-mot{min-width:230px;max-width:290px}
 .al{display:inline-block;font-size:11.5px;border-radius:6px;padding:1px 7px;margin:2px 4px 0 0;white-space:nowrap}
+.rodizio-tag{display:inline-block;margin-top:3px;background:#C62828;color:#fff;font-weight:800;font-size:11.5px;letter-spacing:.03em;border-radius:6px;padding:2px 8px;box-shadow:0 0 0 2px #FDE0DC}
 .al.w{background:var(--warnbg);color:var(--warn)}.al.b{background:var(--badbg);color:var(--bad)}.al.i{background:#EEF1F6;color:#33415C}.al.o{background:var(--okbg);color:var(--ok)}
 .mini{font-size:12px;color:var(--muted)}
 .pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700}
@@ -355,7 +356,7 @@ function renderEscala(){
   const q = norm($("e-busca").value);
   let lista = [...ids].map(id => motoristaDoDia(id)).filter(Boolean)
     .filter(m => !E_OP || m.operacao === E_OP || m.operacao === "AMBAS" || !m.operacao)
-    .filter(m => !q || norm([m.nome, m.placa, m.placa2, (it[m.id] || {}).placa_dia].join(" ")).includes(q));
+    .filter(m => !q || norm([m.nome, m.placa, m.placa2].join(" ")).includes(q));
   // rota repetida entre motoristas
   const contRota = {};
   Object.entries(it).forEach(([mid, x]) => { if(x.disp !== "N") rotasDe(x.rota).forEach(r => (contRota[r] = contRota[r] || []).push(mid)); });
@@ -375,16 +376,16 @@ function renderEscala(){
     <div class="kpi"><div class="l">Sem resposta</div><div class="v">${c[""]}</div></div>`;
   const ds = diaSemana(data);
   const dis = travado ? "disabled" : "";
-  $("e-tab").innerHTML = lista.length ? `<thead><tr><th>Rota</th><th>Motorista</th><th>Disponível?</th><th>Placa do dia</th><th>Veículo</th><th class="num">Limite</th><th>Operação</th><th>Região de preferência</th><th>Observação</th></tr></thead><tbody>${
+  $("e-tab").innerHTML = lista.length ? `<thead><tr><th>Rota</th><th>Placa</th><th>Motorista</th><th>Disponível?</th><th>Veículo</th><th class="num">Limite</th><th>Operação</th><th>Região de preferência</th><th>Observação</th></tr></thead><tbody>${
     lista.map(m => {
       const x = it[m.id] || {}, rs = rotasDe(x.rota);
       const rep = rs.filter(r => (contRota[r] || []).length > 1);
       const rod = m.rodizio && norm(m.rodizio).slice(0,5) === norm(ds).slice(0,5);
       return `<tr style="${x.disp === "N" ? "opacity:.55" : ""}">
         <td><input class="rnum-in" data-m="${m.id}" data-k="rota" value="${esc(x.rota || "")}" ${dis || (x.disp === "N" ? "disabled" : "")} title="Nº da rota (ou rotas, ex.: 3, 12)">${rep.length ? `<div class="al b">rota ${rep.join(", ")} repetida</div>` : ""}</td>
-        <td><b>${esc(m.nome)}</b>${rod ? ` <span class="al w" title="Rodízio de ${esc(m.rodizio)}">rodízio neste dia</span>` : ""}${m.telefone ? `<div class="mini">${esc(m.telefone)}</div>` : ""}</td>
+        <td style="font-family:var(--mono);font-weight:700;white-space:nowrap">${esc(m.placa || "")}</td>
+        <td><b>${esc(m.nome)}</b>${rod ? `<div><span class="rodizio-tag" title="Rodízio de ${esc(m.rodizio)} — não pode circular no centro expandido de SP">⛔ RODÍZIO NESTE DIA</span></div>` : ""}${m.telefone ? `<div class="mini">${esc(m.telefone)}</div>` : ""}</td>
         <td><div class="disp-b"><button class="s ${x.disp === "S" ? "on" : ""}" data-m="${m.id}" data-v="S" ${dis}>Sim</button><button class="n ${x.disp === "N" ? "on" : ""}" data-m="${m.id}" data-v="N" ${dis}>Não</button></div></td>
-        <td><input type="text" data-m="${m.id}" data-k="placa_dia" value="${esc(x.placa_dia || "")}" placeholder="${esc(m.placa || "")}" style="width:100px;font-family:var(--mono)" ${dis || (x.disp === "N" ? "disabled" : "")}></td>
         <td>${esc(m.tipo_veiculo || "")}</td><td class="num">${m.limite_peso ? nBR(m.limite_peso) + " kg" : ""}</td>
         <td>${esc(m.operacao === "AMBAS" ? "VET e VD" : m.operacao || "")}</td><td class="mini">${esc(m.regiao || "")}</td>
         <td><input type="text" data-m="${m.id}" data-k="obs" value="${esc(x.obs || "")}" style="width:170px" ${dis}></td></tr>`;
@@ -441,9 +442,9 @@ $("e-excel").onclick = async () => {
     .map(m => ({ m, x: it[m.id] || {} }))
     .sort((a, b) => (rotasDe(a.x.rota).length ? 0 : 1) - (rotasDe(b.x.rota).length ? 0 : 1) || natural(rotasDe(a.x.rota)[0] || "", rotasDe(b.x.rota)[0] || ""));
   const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Escala");
-  estiloCab(ws, [["Rota",8],["Motorista",32],["CPF",15],["Telefone",16],["Placa do dia",12],["Tipo veículo",12],["Limite (kg)",11],["Disponível",10],["Observação",32]]);
-  linhas.forEach(({ m, x }) => ws.addRow([rotasDe(x.rota).join(", "), m.nome, fmtCPF(m.cpf), m.telefone || "", x.placa_dia || m.placa || "", m.tipo_veiculo || "", Number(m.limite_peso) || null, x.disp === "S" ? "SIM" : "", x.obs || ""]));
-  ws.getColumn(7).numFmt = "#,##0"; bordas(ws);
+  estiloCab(ws, [["Rota",8],["Placa",11],["Motorista",32],["CPF",15],["Telefone",16],["Disponível",10],["Tipo veículo",12],["Limite (kg)",11],["Operação",10],["Região",28],["Observação",32]]);
+  linhas.forEach(({ m, x }) => ws.addRow([rotasDe(x.rota).join(", "), m.placa || "", m.nome, fmtCPF(m.cpf), m.telefone || "", x.disp === "S" ? "SIM" : "", m.tipo_veiculo || "", Number(m.limite_peso) || null, m.operacao === "AMBAS" ? "VET e VD" : m.operacao || "", m.regiao || "", x.obs || ""]));
+  ws.getColumn(8).numFmt = "#,##0"; bordas(ws);
   await salvarWb(wb, `${dataBR(data).slice(0,5).replace("/", "-")} - Escala ${nomeCurto()}.xlsx`);
 };
 
